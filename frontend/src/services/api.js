@@ -255,3 +255,75 @@ export function createWebSocket(onMessage, onError, onClose) {
         },
     };
 }
+
+/**
+ * Get Mega file info
+ */
+export async function getMegaInfo(url) {
+    const response = await fetch(`${API_BASE}/mega/info`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to fetch Mega file info');
+    }
+
+    return response.json();
+}
+
+/**
+ * Start Mega download
+ */
+export async function startMegaDownload(url) {
+    const response = await fetch(`${API_BASE}/mega/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to start Mega download');
+    }
+
+    return response.json();
+}
+
+/**
+ * Get Google Drive file info
+ */
+export async function getGDriveInfo(url) {
+    const response = await fetch(`${API_BASE}/gdrive/info`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to fetch Google Drive file info');
+    }
+
+    return response.json();
+}
+
+/**
+ * Start Google Drive download
+ */
+export async function startGDriveDownload(url) {
+    const response = await fetch(`${API_BASE}/gdrive/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to start Google Drive download');
+    }
+
+    return response.json();
+}

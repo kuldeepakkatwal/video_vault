@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from database import init_db, async_session
-from routers import downloads_router, settings_router
+from routers import downloads_router, settings_router, mega_router, gdrive_router
 from services import queue_manager
 
 
@@ -85,6 +85,8 @@ app.add_middleware(
 # Include routers
 app.include_router(downloads_router)
 app.include_router(settings_router)
+app.include_router(mega_router)
+app.include_router(gdrive_router)
 
 
 @app.get("/")

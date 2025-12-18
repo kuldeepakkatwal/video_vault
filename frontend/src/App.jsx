@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Download, Clock, Settings, Folder, Play, Trash2, ExternalLink, Search, Loader2, Check, Youtube, Instagram, Globe, Pause, X } from 'lucide-react';
+import { Download, Clock, Settings, Folder, Play, Trash2, ExternalLink, Search, Loader2, Check, Youtube, Instagram, Globe, Pause, X, Cloud, HardDrive } from 'lucide-react';
 import {
   getVideoInfo,
   startDownload,
@@ -12,6 +12,10 @@ import {
   updateQueueItem,
   removeFromQueue,
   createWebSocket,
+  getMegaInfo,
+  startMegaDownload,
+  getGDriveInfo,
+  startGDriveDownload,
 } from './services/api';
 
 // Dark theme colors
@@ -30,9 +34,11 @@ const colors = {
 
 function App() {
   const [currentPage, setCurrentPage] = useState('home');
+  const [downloadSource, setDownloadSource] = useState('youtube'); // youtube, mega, gdrive
   const [isLoading, setIsLoading] = useState(false);
   const [videoInfo, setVideoInfo] = useState(null);
   const [playlistInfo, setPlaylistInfo] = useState(null);
+  const [cloudFileInfo, setCloudFileInfo] = useState(null); // For Mega/GDrive file info
   const [selectedVideos, setSelectedVideos] = useState(new Set()); // Track selected playlist videos
   const [selectedQuality, setSelectedQuality] = useState('best');
   const [outputFormat, setOutputFormat] = useState('mp4');
@@ -135,6 +141,46 @@ function App() {
     finally { setIsDownloading(false); }
   };
 
+  // Handle fetching for Mega/GDrive
+  const handleFetchCloudUrl = async (url) => {
+    setIsLoading(true); setError(null); setCloudFileInfo(null);
+    try {
+      let info;
+      if (downloadSource === 'mega') {
+        info = await getMegaInfo(url);
+      } else if (downloadSource === 'gdrive') {
+        info = await getGDriveInfo(url);
+      }
+      setCloudFileInfo(info);
+    } catch (e) { setError(e.message || 'Failed to fetch file info'); }
+    finally { setIsLoading(false); }
+  };
+
+  // Handle download for Mega/GDrive
+  const handleCloudDownload = async () => {
+    if (!cloudFileInfo) return;
+    setIsDownloading(true);
+    try {
+      if (downloadSource === 'mega') {
+        await startMegaDownload(cloudFileInfo.url);
+      } else if (downloadSource === 'gdrive') {
+        await startGDriveDownload(cloudFileInfo.url);
+      }
+      setCloudFileInfo(null);
+      await loadQueue();
+    } catch (e) { setError(e.message || 'Failed to start download'); }
+    finally { setIsDownloading(false); }
+  };
+
+  // Switch download source and reset state
+  const switchSource = (source) => {
+    setDownloadSource(source);
+    setVideoInfo(null);
+    setPlaylistInfo(null);
+    setCloudFileInfo(null);
+    setError(null);
+  };
+
   const handleUpdateSettings = async (s) => {
     try { setSettings(await updateSettings(s)); }
     catch (e) { setError(e.message || 'Failed to update settings'); }
@@ -204,20 +250,148 @@ function App() {
         {/* DOWNLOAD PAGE */}
         {currentPage === 'home' && (
           <div>
-            <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-              <h1 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px' }}>Download Videos</h1>
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <h1 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px' }}>Download Files</h1>
               <p style={{ color: colors.textMuted, fontSize: '15px' }}>Paste a link to download from any platform</p>
             </div>
 
-            {/* URL Input */}
-            <UrlInputComponent onSubmit={handleFetchUrl} isLoading={isLoading} />
-
-            {/* Social Icons */}
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '16px' }}>
-              <Youtube size={20} style={{ color: colors.textMuted }} />
-              <Instagram size={20} style={{ color: colors.textMuted }} />
-              <Globe size={20} style={{ color: colors.textMuted }} />
+            {/* Source Tabs */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+              <button
+                onClick={() => switchSource('youtube')}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '12px 16px',
+                  backgroundColor: downloadSource === 'youtube' ? colors.accent : colors.card,
+                  color: downloadSource === 'youtube' ? '#fff' : colors.textMuted,
+                  border: `1px solid ${downloadSource === 'youtube' ? colors.accent : colors.cardBorder}`,
+                  borderRadius: '10px',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                <Youtube size={18} /> YouTube
+              </button>
+              <button
+                onClick={() => switchSource('mega')}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '12px 16px',
+                  backgroundColor: downloadSource === 'mega' ? '#D9272E' : colors.card,
+                  color: downloadSource === 'mega' ? '#fff' : colors.textMuted,
+                  border: `1px solid ${downloadSource === 'mega' ? '#D9272E' : colors.cardBorder}`,
+                  borderRadius: '10px',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                <Cloud size={18} /> Mega
+              </button>
+              <button
+                onClick={() => switchSource('gdrive')}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '12px 16px',
+                  backgroundColor: downloadSource === 'gdrive' ? '#4285F4' : colors.card,
+                  color: downloadSource === 'gdrive' ? '#fff' : colors.textMuted,
+                  border: `1px solid ${downloadSource === 'gdrive' ? '#4285F4' : colors.cardBorder}`,
+                  borderRadius: '10px',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                <HardDrive size={18} /> Google Drive
+              </button>
             </div>
+
+            {/* YouTube Section */}
+            {downloadSource === 'youtube' && (
+              <>
+                <UrlInputComponent onSubmit={handleFetchUrl} isLoading={isLoading} placeholder="Paste YouTube, Instagram, or any video URL..." />
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '16px' }}>
+                  <Youtube size={20} style={{ color: colors.textMuted }} />
+                  <Instagram size={20} style={{ color: colors.textMuted }} />
+                  <Globe size={20} style={{ color: colors.textMuted }} />
+                </div>
+              </>
+            )}
+
+            {/* Mega Section */}
+            {downloadSource === 'mega' && (
+              <>
+                <UrlInputComponent onSubmit={handleFetchCloudUrl} isLoading={isLoading} placeholder="Paste Mega.nz link (e.g., mega.nz/file/...)..." />
+                <p style={{ textAlign: 'center', fontSize: '12px', color: colors.textDark, marginTop: '12px' }}>
+                  ⚠️ Note: Mega has a ~5GB/day download limit for free accounts
+                </p>
+              </>
+            )}
+
+            {/* Google Drive Section */}
+            {downloadSource === 'gdrive' && (
+              <>
+                <UrlInputComponent onSubmit={handleFetchCloudUrl} isLoading={isLoading} placeholder="Paste Google Drive link (e.g., drive.google.com/file/d/...)..." />
+                <p style={{ textAlign: 'center', fontSize: '12px', color: colors.textDark, marginTop: '12px' }}>
+                  Works with public links ("Anyone with the link" access)
+                </p>
+              </>
+            )}
+
+            {/* Cloud File Preview (Mega/GDrive) */}
+            {cloudFileInfo && (downloadSource === 'mega' || downloadSource === 'gdrive') && (
+              <div style={{ marginTop: '32px', backgroundColor: colors.card, borderRadius: '12px', border: `1px solid ${colors.cardBorder}`, padding: '20px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <div style={{ width: '64px', height: '64px', backgroundColor: downloadSource === 'mega' ? '#D9272E' : '#4285F4', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {downloadSource === 'mega' ? <Cloud size={32} color="#fff" /> : <HardDrive size={32} color="#fff" />}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '4px' }}>{cloudFileInfo.name}</h3>
+                    <p style={{ fontSize: '13px', color: colors.textMuted }}>
+                      {cloudFileInfo.size > 0 ? `${(cloudFileInfo.size / (1024 * 1024)).toFixed(2)} MB` : 'Size unknown'}
+                      {' • '}{downloadSource === 'mega' ? 'Mega.nz' : 'Google Drive'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleCloudDownload}
+                  disabled={isDownloading}
+                  style={{
+                    width: '100%',
+                    marginTop: '16px',
+                    padding: '12px',
+                    backgroundColor: downloadSource === 'mega' ? '#D9272E' : '#4285F4',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontSize: '14px',
+                    fontWeight: 500,
+                    cursor: isDownloading ? 'not-allowed' : 'pointer',
+                    opacity: isDownloading ? 0.7 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <Download size={18} />
+                  {isDownloading ? 'Starting Download...' : 'Download File'}
+                </button>
+              </div>
+            )}
 
             {/* Video Preview */}
             {videoInfo && !playlistInfo && (
@@ -463,7 +637,7 @@ function NavButton({ icon, label, active, onClick }) {
 }
 
 // URL Input Component
-function UrlInputComponent({ onSubmit, isLoading }) {
+function UrlInputComponent({ onSubmit, isLoading, placeholder = "Paste video URL here..." }) {
   const [url, setUrl] = useState('');
 
   const handleSubmit = (e) => {
@@ -477,7 +651,7 @@ function UrlInputComponent({ onSubmit, isLoading }) {
         type="text"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
-        placeholder="Paste video URL here..."
+        placeholder={placeholder}
         disabled={isLoading}
         style={{
           flex: 1,

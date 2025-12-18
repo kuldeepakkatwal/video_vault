@@ -32,6 +32,7 @@ class Download(Base):
     format_id = Column(String(50), nullable=True)
     quality_preset = Column(String(50), default="best")
     output_format = Column(String(20), default="mp4")  # mp4, webm, mkv, mp3, m4a, wav, flac
+    source = Column(String(20), default="youtube")  # youtube, mega, gdrive
     output_path = Column(String(2048), nullable=True)
     
     # Status tracking

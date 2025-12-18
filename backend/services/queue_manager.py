@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config import settings
 from models import Download, DownloadStatus
 from services.ytdlp_service import ytdlp_service
+from services.mega_service import mega_service
+from services.gdrive_service import gdrive_service
 
 
 class QueueManager:
@@ -134,14 +136,28 @@ class QueueManager:
                         "data": progress_data
                     })
                 
-                # Start download
-                file_path = await ytdlp_service.download(
-                    url=download.url,
-                    format_id=download.format_id,
-                    quality_preset=download.quality_preset,
-                    output_format=download.output_format or "mp4",
-                    progress_callback=progress_callback,
-                )
+                # Start download based on source
+                source = getattr(download, 'source', 'youtube') or 'youtube'
+                
+                if source == 'mega':
+                    file_path = await mega_service.download(
+                        url=download.url,
+                        progress_callback=progress_callback,
+                    )
+                elif source == 'gdrive':
+                    file_path = await gdrive_service.download(
+                        url=download.url,
+                        progress_callback=progress_callback,
+                    )
+                else:
+                    # Default: YouTube/yt-dlp
+                    file_path = await ytdlp_service.download(
+                        url=download.url,
+                        format_id=download.format_id,
+                        quality_preset=download.quality_preset,
+                        output_format=download.output_format or "mp4",
+                        progress_callback=progress_callback,
+                    )
                 
                 # Update as completed
                 download.status = DownloadStatus.COMPLETED

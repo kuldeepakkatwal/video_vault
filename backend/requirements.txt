@@ -8,3 +8,6 @@ pydantic-settings==2.1.0
 yt-dlp>=2024.1.1
 curl_cffi>=0.6.0
 python-multipart==0.0.6
+mega.py>=1.0.8
+gdown>=5.1.0
+requests>=2.31.0
