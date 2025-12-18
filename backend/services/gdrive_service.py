@@ -5,7 +5,7 @@ import asyncio
 import re
 import os
 from pathlib import Path
-from typing import Optional, Callable
+from typing import Optional, Callable, Awaitable
 from dataclasses import dataclass
 
 import gdown
@@ -27,7 +27,6 @@ class GDriveService:
     
     def _extract_file_id(self, url: str) -> Optional[str]:
         """Extract file ID from Google Drive URL."""
-        # Handle various Google Drive URL formats
         patterns = [
             r'drive\.google\.com/file/d/([^/]+)',
             r'drive\.google\.com/open\?id=([^&]+)',
@@ -50,11 +49,7 @@ class GDriveService:
             loop = asyncio.get_event_loop()
             
             def _get_info():
-                # Use gdown to get file info
-                # gdown.download returns the filename
                 download_url = f"https://drive.google.com/uc?id={file_id}"
-                
-                # Try to get file name from URL metadata
                 try:
                     import requests
                     response = requests.head(
@@ -86,7 +81,7 @@ class GDriveService:
         self,
         url: str,
         output_path: Optional[Path] = None,
-        progress_callback: Optional[Callable[[dict], None]] = None,
+        progress_callback: Optional[Callable[[dict], Awaitable[None]]] = None,
     ) -> Path:
         """
         Download a file from Google Drive.
@@ -104,9 +99,22 @@ class GDriveService:
         
         loop = asyncio.get_event_loop()
         
+        # Send initial progress (callback is async, call directly)
+        if progress_callback:
+            try:
+                await progress_callback({
+                    'status': 'downloading',
+                    'progress': 0,
+                    'speed': 'Starting Google Drive download...',
+                })
+            except Exception as e:
+                print(f"[GDriveService] Progress callback error: {e}")
+        
         def _download():
             try:
                 download_url = f"https://drive.google.com/uc?id={file_id}"
+                print(f"[GDriveService] Downloading from: {download_url}")
+                print(f"[GDriveService] Output path: {output_path}")
                 
                 # gdown handles large file confirmation automatically
                 output = gdown.download(
@@ -115,27 +123,24 @@ class GDriveService:
                     quiet=False,
                     fuzzy=True,
                 )
+                print(f"[GDriveService] Download complete: {output}")
                 return output
             except Exception as e:
+                print(f"[GDriveService] Download error: {e}")
                 raise Exception(f"Google Drive download failed: {str(e)}")
-        
-        # Send initial progress
-        if progress_callback:
-            await loop.run_in_executor(None, lambda: progress_callback({
-                'status': 'downloading',
-                'progress': 0,
-                'speed': 'Starting...',
-            }))
         
         # Run download in thread pool
         result = await loop.run_in_executor(None, _download)
         
         # Send completion progress
         if progress_callback:
-            await loop.run_in_executor(None, lambda: progress_callback({
-                'status': 'completed',
-                'progress': 100,
-            }))
+            try:
+                await progress_callback({
+                    'status': 'completed',
+                    'progress': 100,
+                })
+            except Exception as e:
+                print(f"[GDriveService] Progress callback error: {e}")
         
         return Path(result) if result else output_path
 

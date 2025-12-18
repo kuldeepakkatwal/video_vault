@@ -7,7 +7,7 @@ import re
 import os
 import requests
 from pathlib import Path
-from typing import Optional, Callable
+from typing import Optional, Callable, Awaitable
 from dataclasses import dataclass
 
 from mega import Mega
@@ -73,7 +73,7 @@ class MegaService:
         self,
         url: str,
         output_path: Optional[Path] = None,
-        progress_callback: Optional[Callable[[dict], None]] = None,
+        progress_callback: Optional[Callable[[dict], Awaitable[None]]] = None,
     ) -> Path:
         """
         Download a file from Mega with proxy rotation.
@@ -87,13 +87,16 @@ class MegaService:
         
         loop = asyncio.get_event_loop()
         
-        # Send initial progress
+        # Send initial progress (callback is async, call directly)
         if progress_callback:
-            await progress_callback({
-                'status': 'downloading',
-                'progress': 0,
-                'speed': 'Fetching proxies...',
-            })
+            try:
+                await progress_callback({
+                    'status': 'downloading',
+                    'progress': 0,
+                    'speed': 'Fetching proxies...',
+                })
+            except Exception as e:
+                print(f"[MegaService] Progress callback error: {e}")
         
         # Try to download with proxy rotation
         for attempt in range(self.MAX_RETRIES):
@@ -107,51 +110,68 @@ class MegaService:
                 print(f"[MegaService] Attempting download without proxy (attempt {attempt + 1})")
             
             if progress_callback:
-                await progress_callback({
-                    'status': 'downloading',
-                    'progress': 0,
-                    'speed': proxy_info,
-                })
+                try:
+                    await progress_callback({
+                        'status': 'downloading',
+                        'progress': 0,
+                        'speed': proxy_info,
+                    })
+                except Exception as e:
+                    print(f"[MegaService] Progress callback error: {e}")
             
             try:
-                # Try download using mega.py (it doesn't support proxies directly,
-                # but we set environment variables for requests)
-                result = await self._download_with_proxy(url, output_path, proxy, progress_callback)
+                result = await self._download_with_proxy(url, output_path, proxy)
                 if result:
+                    # Send completion progress
+                    if progress_callback:
+                        try:
+                            await progress_callback({
+                                'status': 'completed',
+                                'progress': 100,
+                            })
+                        except Exception as e:
+                            print(f"[MegaService] Progress callback error: {e}")
                     return result
                     
             except Exception as e:
                 error_msg = str(e).lower()
                 print(f"[MegaService] Download failed: {e}")
                 
-                # Check if it's a rate limit error
                 if any(keyword in error_msg for keyword in ['quota', 'limit', 'bandwidth', 'transfer']):
                     print(f"[MegaService] Rate limit detected, rotating proxy...")
                     if proxy:
                         await proxy_service.mark_failed(proxy)
                     continue
                 
-                # For other errors, also try next proxy
                 if proxy:
                     await proxy_service.mark_failed(proxy)
                 continue
         
         # If all proxies failed, try one more time without proxy
         print("[MegaService] All proxies exhausted, trying direct download...")
-        return await self._download_direct(url, output_path, progress_callback)
+        result = await self._download_direct(url, output_path)
+        
+        if progress_callback:
+            try:
+                await progress_callback({
+                    'status': 'completed',
+                    'progress': 100,
+                })
+            except Exception as e:
+                print(f"[MegaService] Progress callback error: {e}")
+        
+        return result
     
     async def _download_with_proxy(
         self,
         url: str,
         output_path: Path,
         proxy,
-        progress_callback: Optional[Callable[[dict], None]] = None,
     ) -> Optional[Path]:
         """Attempt download using a specific proxy."""
         loop = asyncio.get_event_loop()
         
         def _download():
-            # Set proxy environment variables (some libraries respect these)
             old_http = os.environ.get('HTTP_PROXY')
             old_https = os.environ.get('HTTPS_PROXY')
             
@@ -160,12 +180,12 @@ class MegaService:
                     os.environ['HTTP_PROXY'] = proxy.url
                     os.environ['HTTPS_PROXY'] = proxy.url
                 
-                # Re-initialize mega client to pick up new proxy
                 m = Mega().login()
+                print(f"[MegaService] Starting download to: {output_path}")
                 downloaded_file = m.download_url(url, dest_path=str(output_path))
+                print(f"[MegaService] Download complete: {downloaded_file}")
                 return downloaded_file
             finally:
-                # Restore environment
                 if old_http:
                     os.environ['HTTP_PROXY'] = old_http
                 elif 'HTTP_PROXY' in os.environ:
@@ -177,43 +197,23 @@ class MegaService:
                     del os.environ['HTTPS_PROXY']
         
         result = await loop.run_in_executor(None, _download)
-        
-        if result and progress_callback:
-            await progress_callback({
-                'status': 'completed',
-                'progress': 100,
-            })
-        
         return Path(result) if result else None
     
     async def _download_direct(
         self,
         url: str,
         output_path: Path,
-        progress_callback: Optional[Callable[[dict], None]] = None,
     ) -> Path:
         """Direct download without proxy (fallback)."""
         loop = asyncio.get_event_loop()
         
         def _download():
+            print(f"[MegaService] Direct download to: {output_path}")
             downloaded_file = self.m.download_url(url, dest_path=str(output_path))
+            print(f"[MegaService] Download complete: {downloaded_file}")
             return downloaded_file
         
-        if progress_callback:
-            await progress_callback({
-                'status': 'downloading',
-                'progress': 0,
-                'speed': 'Direct download...',
-            })
-        
         result = await loop.run_in_executor(None, _download)
-        
-        if progress_callback:
-            await progress_callback({
-                'status': 'completed',
-                'progress': 100,
-            })
-        
         return Path(result) if result else output_path
 
 
