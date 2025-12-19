@@ -138,17 +138,22 @@ class QueueManager:
                 
                 # Start download based on source
                 source = getattr(download, 'source', 'youtube') or 'youtube'
+                print(f"[QueueManager] Starting download #{download_id}, source: {source}, url: {download.url[:50]}...")
                 
                 if source == 'mega':
+                    print(f"[QueueManager] Calling mega_service.download...")
                     file_path = await mega_service.download(
                         url=download.url,
                         progress_callback=progress_callback,
                     )
+                    print(f"[QueueManager] Mega download returned: {file_path}")
                 elif source == 'gdrive':
+                    print(f"[QueueManager] Calling gdrive_service.download...")
                     file_path = await gdrive_service.download(
                         url=download.url,
                         progress_callback=progress_callback,
                     )
+                    print(f"[QueueManager] GDrive download returned: {file_path}")
                 else:
                     # Default: YouTube/yt-dlp
                     file_path = await ytdlp_service.download(
@@ -162,7 +167,7 @@ class QueueManager:
                 # Update as completed
                 download.status = DownloadStatus.COMPLETED
                 download.progress = 100
-                download.file_path = file_path
+                download.file_path = str(file_path) if file_path else None
                 download.completed_at = datetime.utcnow()
                 await session.commit()
                 
@@ -171,7 +176,7 @@ class QueueManager:
                     "download_id": download_id,
                     "data": {
                         "status": DownloadStatus.COMPLETED.value,
-                        "file_path": file_path
+                        "file_path": str(file_path) if file_path else None
                     }
                 })
                 
